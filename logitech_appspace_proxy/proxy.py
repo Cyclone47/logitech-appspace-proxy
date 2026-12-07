@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Home Assistant Add-on: Logitech Tap Scheduler Appspace Proxy (v1.3.0)
+Home Assistant Add-on: Logitech Tap Scheduler Appspace Proxy (v1.4.0)
 - Hijacks the Appspace WebView Card on Logitech Tap Scheduler (CollabOS)
 - Provides full-screen Home Assistant dashboard with desktop resolution scaling
 - Clean, compact pull-down bar with unfoldable Zoom dropdown & expandable Controls tray
@@ -28,7 +28,7 @@ import struct
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -43,6 +43,8 @@ APP_DIR = Path(__file__).resolve().parent
 
 DEFAULT_OPTIONS = {
     "default_url": "http://homeassistant.local:8123",
+    "dashboard_mode": "Native Home Assistant",
+    "ha_token": "",
     "default_zoom": 0.67,
     "auto_hide_seconds": 8,
     "disable_night_blanking": True,
@@ -50,6 +52,19 @@ DEFAULT_OPTIONS = {
     "ca_cert_base64": "",
     "ca_key_base64": "",
 }
+
+
+def resolve_default_url(opts: dict) -> str:
+    """Resolve the active home URL, appending ?token= when Custom HTML mode and ha_token are set."""
+    base = str(opts.get("default_url") or "http://homeassistant.local:8123").strip()
+    mode = str(opts.get("dashboard_mode") or "Native Home Assistant").strip().lower()
+    token = str(opts.get("ha_token") or "").strip()
+    if "custom" in mode and token:
+        parts = urlsplit(base)
+        query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "token"]
+        query.append(("token", token))
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+    return base
 
 
 def load_options() -> dict:
@@ -84,8 +99,8 @@ DEVICE_STATE = {
     "version": 1,
     "screen_on": True,
     "brightness": 100,  # 1..100
-    "url": str(OPTIONS.get("default_url") or "http://homeassistant.local:8123"),
-    "base_url": str(OPTIONS.get("default_url") or "http://homeassistant.local:8123"),
+    "url": resolve_default_url(OPTIONS),
+    "base_url": resolve_default_url(OPTIONS),
     "popup_expires_at": 0.0,
     "zoom": float(OPTIONS.get("default_zoom") or 0.67),
     "led_mode": "off",  # off, available (green), occupied (red), checkin (yellow), purple, ada_available (blue), ada_occupied (orange)
@@ -1560,7 +1575,7 @@ class ProxyHandler(socketserver.StreamRequestHandler):
                     elif action == "sleep":
                         updates["screen_on"] = False
                     elif action == "return_home":
-                        default_home = str(OPTIONS.get("default_url") or "http://homeassistant.local:8123")
+                        default_home = resolve_default_url(OPTIONS)
                         updates["url"] = default_home
                         updates["base_url"] = default_home
                         updates["popup_expires_at"] = 0.0
@@ -1746,7 +1761,8 @@ class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 if __name__ == "__main__":
     server = ThreadedTCPServer(("0.0.0.0", 8080), ProxyHandler)
     log_msg(
-        f"Logitech Tap Scheduler Appspace Proxy Add-on v1.3.0 listening on 0.0.0.0:8080 "
-        f"(default_url={OPTIONS.get('default_url')}, default_zoom={OPTIONS.get('default_zoom')})"
+        f"Logitech Tap Scheduler Appspace Proxy Add-on v1.4.0 listening on 0.0.0.0:8080 "
+        f"(default_url={OPTIONS.get('default_url')}, dashboard_mode={OPTIONS.get('dashboard_mode')}, "
+        f"default_zoom={OPTIONS.get('default_zoom')})"
     )
     server.serve_forever()
