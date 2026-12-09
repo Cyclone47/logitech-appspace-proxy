@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Home Assistant Add-on: Logitech Tap Scheduler Appspace Proxy (v1.4.0)
+Home Assistant Add-on: Logitech Tap Scheduler Appspace Proxy (v1.4.1)
 - Hijacks the Appspace WebView Card on Logitech Tap Scheduler (CollabOS)
 - Provides full-screen Home Assistant dashboard with desktop resolution scaling
 - Clean, compact pull-down bar with unfoldable Zoom dropdown & expandable Controls tray
@@ -55,14 +55,16 @@ DEFAULT_OPTIONS = {
 
 
 def resolve_default_url(opts: dict) -> str:
-    """Resolve the active home URL, appending ?token= when Custom HTML mode and ha_token are set."""
+    """Resolve the active home URL, appending ?token= and cache-buster _v= in Custom HTML mode."""
     base = str(opts.get("default_url") or "http://homeassistant.local:8123").strip()
     mode = str(opts.get("dashboard_mode") or "Native Home Assistant").strip().lower()
     token = str(opts.get("ha_token") or "").strip()
-    if "custom" in mode and token:
+    if "custom" in mode:
         parts = urlsplit(base)
-        query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "token"]
-        query.append(("token", token))
+        query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in ("token", "_v")]
+        if token:
+            query.append(("token", token))
+        query.append(("_v", str(int(time.time()))))
         return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
     return base
 
@@ -1022,7 +1024,14 @@ def build_portal_html() -> str:
       if (!fromServer) pushTelemetry({{ url: target }});
     }}
     function reloadFrame() {{
-      frame.src = urlBox.value || frame.src;
+      const raw = urlBox.value || frame.src;
+      try {{
+        const u = new URL(raw);
+        u.searchParams.set('_v', Date.now().toString());
+        frame.src = u.toString();
+      }} catch (e) {{
+        frame.src = raw;
+      }}
       closeDrawer();
     }}
     function navigateInput() {{ loadUrl(urlBox.value, false); }}
@@ -1761,7 +1770,7 @@ class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 if __name__ == "__main__":
     server = ThreadedTCPServer(("0.0.0.0", 8080), ProxyHandler)
     log_msg(
-        f"Logitech Tap Scheduler Appspace Proxy Add-on v1.4.0 listening on 0.0.0.0:8080 "
+        f"Logitech Tap Scheduler Appspace Proxy Add-on v1.4.1 listening on 0.0.0.0:8080 "
         f"(default_url={OPTIONS.get('default_url')}, dashboard_mode={OPTIONS.get('dashboard_mode')}, "
         f"default_zoom={OPTIONS.get('default_zoom')})"
     )
